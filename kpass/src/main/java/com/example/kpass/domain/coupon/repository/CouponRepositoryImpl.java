@@ -30,7 +30,7 @@ public class CouponRepositoryImpl implements CouponRepositoryCustom {
 
 	// 현재시간기준 만료되지 않은 유효한 쿠폰 목록 최신순 조회
 	@Override
-	public List<Coupon> findAllActioveCoupons() {
+	public List<Coupon> findAllActiveCoupons() {
 		return jpa
 				.select(c)
 				.from(c)

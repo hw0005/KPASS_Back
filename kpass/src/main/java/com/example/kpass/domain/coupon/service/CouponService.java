@@ -43,10 +43,10 @@ public class CouponService {
 	}
 	
 	// 진행 중인 선착순 쿠폰 이벤트 목록 조회(내가 이미 받았는지 조회)
-	public List<CouponEventResponse> getActiveCouponEvent(Long memberId) {
+	public List<CouponEventResponse> getActiveCouponEvents(Long memberId) {
 		Set<Long> issuedCouponIds = memberCouponRepository.findIssuedCouponIdsByMemberId(memberId);
 		
-		List<Coupon> activeCoupons = couponRepository.findAllActioveCoupons();
+		List<Coupon> activeCoupons = couponRepository.findAllActiveCoupons();
 		List<CouponEventResponse> responseList = new ArrayList<>();
 		
 		for (Coupon coupon : activeCoupons) {

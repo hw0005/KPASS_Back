@@ -8,5 +8,5 @@ import com.example.kpass.domain.coupon.entity.Coupon;
 public interface CouponRepositoryCustom {
 	// 쿠폰 단 건
 	Optional<Coupon> findByCode(String code);
-	List<Coupon> findAllActioveCoupons();
+	List<Coupon> findAllActiveCoupons();
 }
