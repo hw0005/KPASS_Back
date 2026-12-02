@@ -6,6 +6,7 @@ import java.util.Base64;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
@@ -23,6 +24,7 @@ public class TossPaymentsConfig {
 	private String secretKey;
 	private String baseUrl;
 	
+	@Primary
 	@Bean
 	public RestClient tossRestClient() {
 		String encodedAuth = Base64.getEncoder()

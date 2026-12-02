@@ -18,7 +18,12 @@ public enum ErrorCode {
 	
 	UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "A001", "로그인이 필요한 서비스입니다."),
     INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "A002", "유효하지 않거나 만료된 토큰입니다."),
-    LOGGED_OUT_TOKEN(HttpStatus.UNAUTHORIZED, "A003", "로그아웃된 토큰입니다.");
+    LOGGED_OUT_TOKEN(HttpStatus.UNAUTHORIZED, "A003", "로그아웃된 토큰입니다."),
+	
+	
+	// AI
+    AI_API_ERROR(HttpStatus.BAD_GATEWAY, "AI001", "AI 추천 서비스 호출에 실패했습니다."),
+    AI_RESPONSE_PARSE_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "AI002", "AI 응답 처리 중 오류가 발생했습니다.");
 	
     private final HttpStatus status;
     private final String code;
