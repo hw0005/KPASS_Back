@@ -1,5 +1,6 @@
 package com.example.kpass.domain.ai.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import lombok.AllArgsConstructor;
@@ -27,5 +28,7 @@ public class AiRecommendResponse {
 		private Integer price;
 		private String posterUrl;
 		private String reason;
+		private LocalDate startDate;
+	    private LocalDate endDate;
 	}
 }

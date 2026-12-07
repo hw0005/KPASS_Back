@@ -53,7 +53,7 @@ public class GeminiAiClient implements AiClient {
 		
 		// Json 응답 형식 옵션 설정
 		Map<String, Object> generationConfig = new HashMap<>();
-		generationConfig.put("responseMimeType", "application/type");
+		generationConfig.put("responseMimeType", "application/json");
 		generationConfig.put("temperature", 0.4);
 		
 		// 최종 요청 바디 조립

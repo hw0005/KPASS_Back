@@ -1,5 +1,7 @@
 package com.example.kpass.domain.ai.dto;
 
+import java.time.LocalDate;
+
 import com.querydsl.core.annotations.QueryProjection;
 
 import lombok.Getter;
@@ -18,12 +20,13 @@ public class AiPerformanceCandidateDto {
 	private String venue;
 	private Integer price;
 	private String posterUrl;
+	private LocalDate startDate;
+	private LocalDate endDate;
 	
-	
+
 	@QueryProjection
-	public AiPerformanceCandidateDto(Long performanceId, 
-			String title, String category, String region, String venue,
-			Integer price, String posterUrl) {
+	public AiPerformanceCandidateDto(Long performanceId, String title, String category, String region, String venue,
+			Integer price, String posterUrl, LocalDate startDate, LocalDate endDate) {
 		this.performanceId = performanceId;
 		this.title = title;
 		this.category = category;
@@ -31,6 +34,8 @@ public class AiPerformanceCandidateDto {
 		this.venue = venue;
 		this.price = price;
 		this.posterUrl = posterUrl;
+		this.startDate = startDate;
+		this.endDate = endDate;
 	}
 	
 	

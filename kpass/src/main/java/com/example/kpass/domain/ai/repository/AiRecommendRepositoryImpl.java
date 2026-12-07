@@ -19,7 +19,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AiRecommendRepositoryImpl implements AiRecommendRepositoryCustom{
-	
+	// Qperformance 엔티티 테이블 접근, 예매 가능 공연 조회 CandidateDto로 반환
 	private final JPAQueryFactory jpaQueryFactory;
 	private final QPerformance p = QPerformance.performance;
 	
@@ -37,7 +37,9 @@ public class AiRecommendRepositoryImpl implements AiRecommendRepositoryCustom{
 						p.region,
 						p.venue,
 						p.price,
-						p.posterUrl
+						p.posterUrl,
+						p.startDate,
+						p.endDate
 				))
 				.from(p)
 				.where(
@@ -94,7 +96,9 @@ public class AiRecommendRepositoryImpl implements AiRecommendRepositoryCustom{
 						p.region,
 						p.venue,
 						p.price,
-						p.posterUrl
+						p.posterUrl,
+						p.startDate,
+						p.endDate
 				))
 				.from(p)
 				.where(p.id.in(performanceIds))
