@@ -72,3 +72,8 @@ sourceSets {
 clean {
 	delete file(querydslDir)
 }
+
+
+tasks.named('jar') {
+    enabled = false
+}

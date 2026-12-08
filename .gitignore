@@ -1,2 +1,3 @@
 .metadata/
 kpass/src/main/resources/application.yaml
+echo "kpass/src/main/resources/application-prod.yml" >> .gitignore
