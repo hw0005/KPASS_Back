@@ -25,6 +25,7 @@ import com.example.kpass.domain.reservation.dto.ReservationDtos.ConfirmPaymentRe
 import com.example.kpass.domain.reservation.dto.ReservationDtos.ConfirmPaymentResponse;
 import com.example.kpass.domain.reservation.entity.Reservation;
 import com.example.kpass.domain.reservation.entity.ReservationItem;
+import com.example.kpass.domain.reservation.entity.ReservationStatus;
 import com.example.kpass.domain.reservation.repository.ReservationRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -110,11 +111,11 @@ public class PaymentCommandService {
 					// 외부 API 호출 후 트랜잭션 내에서 영속 상태(Dirty Checking)를 보장하기 위해 재조회
 					Optional<Reservation> targetOpt = reservationRepository.findByOrderUidWithDetails(request.getOrderId());
 					
-					if (targetOpt.isEmpty()) {
-						throw new IllegalStateException("예매 확정 대상 조회 실패");
-					}
-					// 검증 완료된 예매 건 확정 처리(확인 유무)
 					Reservation targetReservation = targetOpt.get();
+					if (targetReservation.getStatus() != ReservationStatus.PENDING) {
+						throw new IllegalStateException(
+								"결제 대기 상태의 예매만 확정할 수 있습니다. 현재상태: " + targetReservation.getStatus());
+					}
 					targetReservation.confirm();
 
 					LocalDateTime approvedAt = LocalDateTime.now();

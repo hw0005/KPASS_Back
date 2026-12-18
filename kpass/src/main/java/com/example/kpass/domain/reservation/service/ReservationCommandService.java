@@ -27,6 +27,7 @@ import com.example.kpass.domain.reservation.dto.ReservationDtos.CreateReservatio
 import com.example.kpass.domain.reservation.dto.ReservationDtos.ReservationItemRequest;
 import com.example.kpass.domain.reservation.entity.Reservation;
 import com.example.kpass.domain.reservation.entity.ReservationItem;
+import com.example.kpass.domain.reservation.entity.ReservationStatus;
 import com.example.kpass.domain.reservation.repository.ReservationRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -79,13 +80,20 @@ public class ReservationCommandService {
 		for (int i = 0; i < items.size(); i++) {
 			// 단건 뽑기
 			ReservationItemRequest item = items.get(i);
+			if (item.getQuantity() == null || item.getQuantity() <= 0) {
+				throw new IllegalArgumentException("예매 수량은 1 이상이어야 합니다.");
+			}
+			if (item.getPerformanceId() == null) {
+				throw new IllegalArgumentException("예매 대상 공연 ID(performanceId)가 누락되었습니다.");
+			}
+
 			if (item.getSeatPriceId() != null) {
 				// 같은 좌석번호가 아니면
 				if (!seatPriceIds.contains(item.getSeatPriceId())) {
 					// 저장
 					seatPriceIds.add(item.getSeatPriceId());
 				}
-			} else if (item.getPerformanceId() != null) {
+			} else {
 				if (!performanceOnlyIds.contains(item.getPerformanceId())) {
 					performanceOnlyIds.add(item.getPerformanceId());
 				}
@@ -343,6 +351,13 @@ public class ReservationCommandService {
 
 				if (!reservation.getMember().getId().equals(memberId)) {
 					throw new IllegalArgumentException("본인의 예매 건만 취소할 수 있습니다.");
+				}
+
+				if (reservation.getStatus() == ReservationStatus.CONFIRMED) {
+					throw new IllegalArgumentException("이미 결제가 확정된 예매는 선점 취소할 수 없습니다.");
+				}
+				if (reservation.getStatus() != ReservationStatus.PENDING) {
+					throw new IllegalStateException("취소할 수 없는 예매 상태입니다. 현재상태: " + reservation.getStatus());
 				}
 
 				reservation.cancel();
