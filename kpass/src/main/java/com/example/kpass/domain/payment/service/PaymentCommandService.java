@@ -110,7 +110,9 @@ public class PaymentCommandService {
 					
 					// 외부 API 호출 후 트랜잭션 내에서 영속 상태(Dirty Checking)를 보장하기 위해 재조회
 					Optional<Reservation> targetOpt = reservationRepository.findByOrderUidWithDetails(request.getOrderId());
-					
+					if (targetOpt.isEmpty()) {
+					    throw new IllegalStateException("예매 확정 대상 조회 실패");
+					}
 					Reservation targetReservation = targetOpt.get();
 					if (targetReservation.getStatus() != ReservationStatus.PENDING) {
 						throw new IllegalStateException(
