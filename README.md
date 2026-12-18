@@ -82,8 +82,6 @@ flowchart LR
 
 ## 4. 트러블슈팅 요약
 
-> 상세 원인 분석 및 해결 과정은 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)에서 확인할 수 있습니다.
-
 | 구분 | 핵심 문제 | 해결 조치 |
 | :--- | :--- | :--- |
 | **보안 / 인증** | `JwtAuthenticationFilter` 내 테스트용 백도어 잔존 | 백도어 제거, Redis 블랙리스트 기반 로그아웃 토큰 차단 정상화 |
