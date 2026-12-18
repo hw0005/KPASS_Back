@@ -46,7 +46,7 @@ public class ReservationController {
 			@LoginMember Long memberId,
 			@PathVariable("orderUid") String orderUid) {
 		
-		reservationCommandService.cancelHoldRservation(memberId, orderUid);
+		reservationCommandService.cancelHoldReservation(memberId, orderUid);
 		return ResponseEntity.ok().build();
 	}
 	

@@ -294,7 +294,7 @@ public class ReservationCommandService {
 	}
 
 	// update: 사용자가 결제창에서 이탈하거나 직접 취소할 때 선점 해제 및 재고,쿠폰 원복
-	public void cancelHoldRservation(Long memberId, String orderUid) {
+	public void cancelHoldReservation(Long memberId, String orderUid) {
 		// 1. 락 밖에서 주문서를 조회해 락 키만 수집 (락 대기 중 DB 커넥션 점유 방지)
 		Reservation snapshot = reservationRepository.findByOrderUidWithDetails(orderUid)
 				.orElseThrow(() -> new IllegalArgumentException("존재하지 않는 예매 내역입니다."));
