@@ -1,6 +1,6 @@
 # K-PASS — 공연 예매 · 결제 플랫폼 (Backend)
 
-> 동시성 제어, 결제 멱등성·보상 트랜잭션, 다중 서버 인증 일관성, 외부 API 연동 안정성에 초점을 맞춰 설계·리팩토링한 Spring Boot 기반 공연 예매 백엔드 프로젝트입니다.
+> 동시성 제어, 결제 멱등성·보상 트랜잭션, 다중 서버 인증 일관성, 외부 API 연동 안정성 및 대용량 조회 성능 최적화에 초점을 맞춰 설계·리팩토링한 Spring Boot 기반 공연 예매 백엔드 프로젝트입니다.
 
 ---
 
@@ -12,9 +12,9 @@
 | **Framework** | Spring Boot 4.1.2 (Web, Data JPA, Security, Data Redis) |
 | **ORM & Query** | Hibernate / Spring Data JPA, QueryDSL 5.0.0 (`jakarta`) |
 | **Auth & Parsing** | JJWT 0.12.5, Jackson Dataformat XML (KOPIS API 파싱) |
-| **Database & Cache** | MySQL (`mysql-connector-j`), Redis, Redisson 4.8.0 (`redisson-spring-boot-starter`) |
+| **Database & Cache** | MySQL 8.x (`mysql-connector-j`), Redis, Redisson 4.8.0 (`redisson-spring-boot-starter`) |
 | **External API** | Toss Payments API, KOPIS 공연예술통합전산망 API, OAuth2 (Kakao / Naver / Google) |
-| **Test** | JUnit 5, Mockito (`spring-boot-starter-test`) |
+| **Test** | JUnit 5, Mockito (`spring-boot-starter-test`, `@MockitoBean`), `CountDownLatch` |
 | **Infra** | AWS EC2, Docker, Nginx |
 | **Frontend (연동)** | React (Vite), Axios |
 
@@ -61,7 +61,7 @@ flowchart LR
 ### ③ 결제 멱등성 및 보상 트랜잭션 (`PaymentCommandService`)
 - **문제**: 결제 승인 중복 클릭(따닥)으로 인한 이중 승인, 외부 PG 응답 지연 중 DB 커넥션 장기 점유, PG 승인 후 DB 저장 실패 시 정합성 불일치.
 - **설계**:
-  - **트랜잭션 밖 외부 API 호출**: 토스 승인 API(`/confirm`)는 DB 트랜잭션 외부에서 호출하고, 확정·영수증 저장 시점에만 `TransactionTemplate`으로 재조회 후 Dirty Checking 수행.
+  - **트랜잭션 밖 외부 API 호출**: 토스 승인 API(`/confirm`)는 DB 트랜잭션 외부에서 호출하고, 확정·영수증 저장 시점에만 `TransactionTemplate`으로 재조회 후 Dirty Checking 수행 (`targetOpt.isEmpty()` 예외 방어 포함).
   - **1차 방어선 (Redis 멱등성 락)**: `SETNX` + TTL 30초 + 요청별 `UUID` 소유권 식별 + **Lua Script(`GET` 비교 후 `DEL`)** 원자적 해제로 만료 후 타 요청의 락 오삭제 원천 차단.
   - **2차 방어선 (DB 중복 검증)**: `existsByPaymentKey()` 검증으로 기승인 결제 재처리 차단.
   - **보상 취소**: PG 승인 완료(`tossApproved = true`) 이후 DB 저장 예외 발생 시 토스 자동 취소 API(`/{paymentKey}/cancel`) 호출.
@@ -70,8 +70,9 @@ flowchart LR
 - **문제**: 수만 건 공연 XML 데이터 수집 중 순간 트래픽 폭증으로 WAF(`400 Request Blocked`) 차단 발생, 외부 API 호출과 DB 트랜잭션 결합 위험.
 - **설계**:
   - `jackson-dataformat-xml` 기반 XML 파싱, 안전 대기(Throttling) 및 목록/상세 **2단계 자동 재시도(Retry)** 적용.
-  - `existsByExternalId` 사전 조회 기반 **멱등성 Fast-Skip**으로 재실행 시 이미 적재된 데이터 스킵.
+  - `existsByExternalId` 사전 조회 기반 **멱등성 Fast-Skip**으로 재실행 시 이미 적재된 데이터 스킵 (`UNIQUE` 인덱스 `0ms` 사전 조회 확인).
   - `@Transactional` Self-Invocation을 제거하고 `TransactionTemplate`으로 저장 시점만 트랜잭션 처리, `RestTemplate`에 **Connect 3초 / Read 5초 타임아웃** 부여.
+  - **실제 적재 규모**: 공연(`performance`) **51,081건** + 좌석등급(`performanceseatprice`) **68,830건** = **총 119,911건** (수집 기간 `2023-07-06` ~ `2027-12-31`).
 
 ### ⑤ 인증 · 회원 · QueryDSL · 예외 처리 구조 개선
 - **QueryDSL 5.0 빌드 분리**: QClass 생성 경로를 `src/main/generated`로 고정하고 `clean` 태스크에서 자동 삭제되도록 구성, 조회 쿼리는 DTO Direct Projection + 조인 제거 `countQuery`로 분리.
@@ -90,19 +91,57 @@ flowchart LR
 | **예매 동시성** | 취소 로직 락 누락, 고정 `leaseTime=3초`, `finally` 무방비 해제 | 생성·취소 동일 오름차순 `MultiLock`, Watchdog 활성화, `isLocked` 안전 해제 |
 | **외부 API / 트랜잭션** | `PerformanceBO` 저장 누락, Self-Invocation, 타임아웃 부재 | `TransactionTemplate` 분리, `save()` 복구, Connect 3초 / Read 5초 설정 |
 | **KOPIS WAF** | 대량 수집 중 WAF 차단 및 중단 | Throttling + 2단계 Retry + `existsByExternalId` Fast-Skip |
+| **DB 조회 병목** | `performance` 보조 인덱스 부재로 Full Scan + Filesort (`56.4ms` / `35.4ms`) | 복합 인덱스 2종 추가 → `0.808ms` / `3.28ms` 단축 |
+| **테스트 환경 호환** | Spring Boot 4.1.2 환경 `TestController` 빈 주입 실패 및 `@MockBean` 제거 | `Environment` 포트 조회로 변경, `@MockitoBean` 전환, 테스트 픽스처 `NOT NULL` 정합성 보완 |
 | **프론트 / 스키마** | Axios 헤더 누락, `memeberId` 오타 컬럼, 로컬/운영 `baseURL` 혼선 | 인터셉터 헤더 주입, 레거시 컬럼 `DROP`, `.env.development` 분리 |
 
 ---
 
-## 5. 품질 검증 및 성능 개선 로드맵
+## 5. 품질 검증 및 성능 개선 결과
 
-| 단계 | 검증 항목 | 상태 | 산출물 / 목표 |
+### 로드맵 현황
+
+| 단계 | 검증 항목 | 상태 | 산출물 / 결과 |
 | :---: | :--- | :---: | :--- |
 | **1단계** | 코드 검증 · 버그 수정 (보안, 락, 트랜잭션) | ✅ 완료 | 리팩토링 커밋 + `TROUBLESHOOTING.md` |
-| **2단계** | JUnit5 단위 · 통합 테스트 | 🔄 진행 예정 | 결제 멱등성·보상 취소 / 예매 `MultiLock` 검증 |
-| **3단계** | 동시성 테스트 (`CountDownLatch`) | ⏳ 예정 | 선착순·중복 결제·생성/취소 경합 정합성 비교 |
-| **4단계** | MySQL `EXPLAIN ANALYZE` | ⏳ 예정 | 예매 내역 조회 쿼리 실행 계획 및 인덱스 튜닝 |
-| **5단계** | k6 부하 테스트 | ⏳ 예정 | TPS · P95 지연시간 · 에러율 · 리소스 지표 |
+| **2단계** | JUnit 5 + Mockito 단위 테스트 | ✅ 완료 | 4개 클래스 **13 / 13 통과 (100%)** |
+| **3단계** | 동시성 통합 테스트 (`CountDownLatch`) | ✅ 완료 | 실제 MySQL + Redis 3종 시나리오 **오류 0건 통과** |
+| **4단계** | MySQL `EXPLAIN ANALYZE` 인덱스 튜닝 | ✅ 완료 | **119,911건** 기준 조회 속도 **최대 98.6% ↓ (69.8배)** |
+| **5단계** | k6 부하 테스트 | ⏳ 예정 | TPS · P95 지연시간 · 에러율 · HikariCP 지표 비교 |
+
+### ① 2단계: JUnit 5 + Mockito 단위 테스트
+- **대상 클래스 (총 13 tests / 0 failures / 100%)**: `PaymentCommandServiceTest`, `ReservationCommandServiceTest`, `PerformanceBOTest`, `JwtAuthenticationFilterTest`
+- **주요 검증**: 결제 멱등성·PG 승인 실패 후 보상 취소 호출 순서(`InOrder`), 예매 `MultiLock` 경합·취소 흐름, `PerformanceBO` 재시도·Fast-Skip, JWT 블랙리스트 차단.
+
+### ② 3단계: `CountDownLatch` 동시성 통합 테스트 (실제 MySQL + Redis)
+- `@SpringBootTest` 환경에서 `@Transactional` 미적용(별도 DB 커넥션 정합성 검증)으로 실행, 결제 외부 `RestClient`만 `@MockitoBean`(300ms 지연)으로 교체해 경합을 재현했습니다.
+
+| 테스트 시나리오 | 테스트 조건 | 검증 결과 (`assert` 통과) |
+| :--- | :--- | :--- |
+| **재고 동시성 (`ReservationConcurrencyTest`)** | 50석 단일 좌석에 **100명 동시 예매** | **초과 차감 0건**, 음수 재고 없음, `초기재고 - 성공건수 = DB잔여재고` 일치 |
+| **교차 예매 (`ReservationConcurrencyTest`)** | `(좌석1, 좌석2)` vs `(좌석2, 좌석1)` **50쌍(100건) 동시 요청** | **데드락 0건**, 예기치 않은 예외 0건, 양쪽 좌석 차감 정합성 일치 |
+| **결제 멱등성 (`PaymentIdempotencyTest`)** | 동일 `orderId` **10회 동시 결제 승인** (PG 300ms 지연) | 승인 **1건** / 차단 **9건** / 토스 API 호출 **1회** / DB 영수증 증가 **1건** / 상태 `CONFIRMED` / Redis 락 잔존 **`false`** |
+
+### ③ 4단계: MySQL `EXPLAIN ANALYZE` 쿼리 성능 최적화
+
+- **데이터 규모 및 분포**: `performance` **51,081건** (`2023-07-06` ~ `2027-12-31`), `performanceseatprice` **68,830건** (총 **119,911건**), `reservation` 21건, `payment` 11건, `member` 3건
+  - 진행 중 공연(`endDate >= CURDATE()`, `2026-12-18` 기준): **624건 (약 1.2%)**
+  - 지역 분포: `SEOUL` 23,625 / `OTHER` 17,510 / `GYEONGGI` 6,838 / `BUSAN` 3,108
+  - 카테고리 분포: `CLASSIC` 17,903 / `CONCERT` 15,406 / `THEATER` 7,384 / `MUSICAL` 7,206 / `KOREAN_MUSIC` 3,182
+- **추가한 복합 인덱스**:
+  - `idx_perf_region_end_start` on `performance (region, endDate, startDate)`
+  - `idx_perf_category_end_start` on `performance (category, endDate, startDate)`
+
+| 조회 기능 (메서드) | 지표 | Before (인덱스 없음) | After (복합 인덱스) | 개선 폭 |
+| :--- | :--- | :---: | :---: | :---: |
+| **지역별 진행 중 공연**<br>`findByRegionCustom` (`SEOUL`, `LIMIT 20`) | 실행 시간<br>Cost<br>실행 계획 | `56.4ms`<br>`4,766`<br>Full Scan (추정 48,748행) + Filesort | **`0.808ms`**<br>**`108`**<br>**Index range scan** (Filesort 제거) | **98.6% ↓ (69.8배)**<br>97.7% ↓ |
+| **지도 마커용 공연 조회**<br>`findPerformanceForMap` (`CLASSIC`, 125건) | 실행 시간<br>Cost<br>실행 계획 | `35.4ms`<br>`4,740`<br>Full Scan (추정 48,748행) + Sort | **`3.28ms`**<br>**`52.9`**<br>인덱스 필터(추정 **133행**) 후 Sort | **90.7% ↓ (10.8배)**<br>98.9% ↓<br>스캔 추정 **99.7% ↓** |
+| **KOPIS Fast-Skip**<br>`externalId = 'KOPIS_PF249780'` | 실행 시간<br>실행 계획 | — | **`0ms`**<br>`Rows fetched before execution` | `UNIQUE` 인덱스 검증 |
+| **만료 예매 정리 스케줄러**<br>`status = 'PENDING' AND expiredAt < NOW()` | 실행 계획 | — | **`Index range scan`**<br>(`idxReservationStatusExpired`) | 기존 복합 인덱스 검증 |
+
+- **확인한 한계 및 추후 개선 과제 (B-Tree 인덱스 무력화 구간 기록)**
+  - 검색 페이지 전체 목록(`getAllDataListBySearchPage`, 30건): **`82.5ms`** (`cost=5,091`) — `ORDER BY CASE WHEN ...` 표현식 정렬로 인덱스 미적용 → 진행 중/마감 분리 조회로 개선 검토
+  - 제목 검색(`getDataListBySearchThings`, 0건): **`31.4ms`** (`cost=5,091`) — `LOWER(REPLACE(title, ' ', '')) LIKE '%...%'` 컬럼 가공 + 선행 `%`로 B-Tree 인덱스 미적용 → `ngram FULLTEXT` 또는 공백 제거 정규화 컬럼 도입 검토
 
 ---
 
