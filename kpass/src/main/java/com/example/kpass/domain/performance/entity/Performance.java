@@ -11,6 +11,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
@@ -21,7 +22,11 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "performance")
+// 성능 높이기 위한 인덱스
+@Table(name = "performance", indexes = {
+    @Index(name = "idx_perf_region_end_start", columnList = "region, endDate, startDate"),
+    @Index(name = "idx_perf_category_end_start", columnList = "category, endDate, startDate")
+})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Performance {
