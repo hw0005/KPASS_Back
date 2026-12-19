@@ -1,6 +1,6 @@
 # K-PASS — 공연 예매 · 결제 플랫폼 (Backend)
 
-> 동시성 제어, 결제 멱등성·보상 트랜잭션, 다중 서버 인증 일관성, 외부 API 연동 안정성 및 대용량 조회 성능 최적화에 초점을 맞춰 설계·리팩토링한 Spring Boot 기반 공연 예매 백엔드 프로젝트입니다.
+> 동시성 제어, 결제 멱등성·보상 트랜잭션, 다중 서버 인증 일관성, 외부 API 연동 안정성 및 대용량 조회·부하 성능 최적화에 초점을 맞춰 설계·리팩토링한 Spring Boot 기반 공연 예매 백엔드 프로젝트입니다.
 
 ---
 
@@ -12,9 +12,9 @@
 | **Framework** | Spring Boot 4.1.2 (Web, Data JPA, Security, Data Redis) |
 | **ORM & Query** | Hibernate / Spring Data JPA, QueryDSL 5.0.0 (`jakarta`) |
 | **Auth & Parsing** | JJWT 0.12.5, Jackson Dataformat XML (KOPIS API 파싱) |
-| **Database & Cache** | MySQL 8.x (`mysql-connector-j`), Redis, Redisson 4.8.0 (`redisson-spring-boot-starter`) |
+| **Database & Cache** | MySQL 8.0 (`mysql-connector-j`), Redis, Redisson 4.8.0 (`redisson-spring-boot-starter`) |
 | **External API** | Toss Payments API, KOPIS 공연예술통합전산망 API, OAuth2 (Kakao / Naver / Google) |
-| **Test** | JUnit 5, Mockito (`spring-boot-starter-test`, `@MockitoBean`), `CountDownLatch` |
+| **Test & Load** | JUnit 5, Mockito (`@MockitoBean`), `CountDownLatch`, k6 |
 | **Infra** | AWS EC2, Docker, Nginx |
 | **Frontend (연동)** | React (Vite), Axios |
 
@@ -63,7 +63,7 @@ flowchart LR
 - **설계**:
   - **트랜잭션 밖 외부 API 호출**: 토스 승인 API(`/confirm`)는 DB 트랜잭션 외부에서 호출하고, 확정·영수증 저장 시점에만 `TransactionTemplate`으로 재조회 후 Dirty Checking 수행 (`targetOpt.isEmpty()` 예외 방어 포함).
   - **1차 방어선 (Redis 멱등성 락)**: `SETNX` + TTL 30초 + 요청별 `UUID` 소유권 식별 + **Lua Script(`GET` 비교 후 `DEL`)** 원자적 해제로 만료 후 타 요청의 락 오삭제 원천 차단.
-  - **2차 방어선 (DB 중복 검증)**: `existsByPaymentKey()` 검증으로 기승인 결제 재처리 차단.
+  - **2차 방어선 (DB 중복 검증)**: `existsByPaymentKey()` 검증 및 `UNIQUE` 제약으로 기승인 결제 재처리 차단.
   - **보상 취소**: PG 승인 완료(`tossApproved = true`) 이후 DB 저장 예외 발생 시 토스 자동 취소 API(`/{paymentKey}/cancel`) 호출.
 
 ### ④ 외부 API(KOPIS) 대용량 수집 안정화 (`PerformanceBO`)
@@ -92,6 +92,8 @@ flowchart LR
 | **외부 API / 트랜잭션** | `PerformanceBO` 저장 누락, Self-Invocation, 타임아웃 부재 | `TransactionTemplate` 분리, `save()` 복구, Connect 3초 / Read 5초 설정 |
 | **KOPIS WAF** | 대량 수집 중 WAF 차단 및 중단 | Throttling + 2단계 Retry + `existsByExternalId` Fast-Skip |
 | **DB 조회 병목** | `performance` 보조 인덱스 부재로 Full Scan + Filesort (`56.4ms` / `35.4ms`) | 복합 인덱스 2종 추가 → `0.808ms` / `3.28ms` 단축 |
+| **부하 테스트 인증** | `SecurityConfig` `permitAll()`에도 `/mock-toss/confirm` 호출 시 `401` 반환 (`Basic` 헤더가 `JwtAuthenticationFilter`에서 차단) | `shouldNotFilter()`에 `/mock-toss/` 경로 제외 추가 (운영 프로필 분리 과제 기록) |
+| **결제 커넥션 고갈** | 외부 `@Transactional`에 `TransactionTemplate`이 합류하며 PG 응답 대기 동안 HikariCP 풀(10) 고갈 (실패율 **40%**) | 외부 `@Transactional` 제거로 PG 호출·DB 저장 분리 → 실패율 **0%**, Goodput **3.31배 ↑** |
 | **테스트 환경 호환** | Spring Boot 4.1.2 환경 `TestController` 빈 주입 실패 및 `@MockBean` 제거 | `Environment` 포트 조회로 변경, `@MockitoBean` 전환, 테스트 픽스처 `NOT NULL` 정합성 보완 |
 | **프론트 / 스키마** | Axios 헤더 누락, `memeberId` 오타 컬럼, 로컬/운영 `baseURL` 혼선 | 인터셉터 헤더 주입, 레거시 컬럼 `DROP`, `.env.development` 분리 |
 
@@ -107,7 +109,7 @@ flowchart LR
 | **2단계** | JUnit 5 + Mockito 단위 테스트 | ✅ 완료 | 4개 클래스 **13 / 13 통과 (100%)** |
 | **3단계** | 동시성 통합 테스트 (`CountDownLatch`) | ✅ 완료 | 실제 MySQL + Redis 3종 시나리오 **오류 0건 통과** |
 | **4단계** | MySQL `EXPLAIN ANALYZE` 인덱스 튜닝 | ✅ 완료 | **119,911건** 기준 조회 속도 **최대 98.6% ↓ (69.8배)** |
-| **5단계** | k6 부하 테스트 | ⏳ 예정 | TPS · P95 지연시간 · 에러율 · HikariCP 지표 비교 |
+| **5단계** | k6 부하 테스트 (트랜잭션 분리 전·후 비교) | ✅ 완료 | 실패율 **40% → 0%**, Goodput **3.31배 ↑**, 중앙값 **61.5% ↓** |
 
 ### ① 2단계: JUnit 5 + Mockito 단위 테스트
 - **대상 클래스 (총 13 tests / 0 failures / 100%)**: `PaymentCommandServiceTest`, `ReservationCommandServiceTest`, `PerformanceBOTest`, `JwtAuthenticationFilterTest`
@@ -139,9 +141,34 @@ flowchart LR
 | **KOPIS Fast-Skip**<br>`externalId = 'KOPIS_PF249780'` | 실행 시간<br>실행 계획 | — | **`0ms`**<br>`Rows fetched before execution` | `UNIQUE` 인덱스 검증 |
 | **만료 예매 정리 스케줄러**<br>`status = 'PENDING' AND expiredAt < NOW()` | 실행 계획 | — | **`Index range scan`**<br>(`idxReservationStatusExpired`) | 기존 복합 인덱스 검증 |
 
-- **확인한 한계 및 추후 개선 과제 (B-Tree 인덱스 무력화 구간 기록)**
-  - 검색 페이지 전체 목록(`getAllDataListBySearchPage`, 30건): **`82.5ms`** (`cost=5,091`) — `ORDER BY CASE WHEN ...` 표현식 정렬로 인덱스 미적용 → 진행 중/마감 분리 조회로 개선 검토
-  - 제목 검색(`getDataListBySearchThings`, 0건): **`31.4ms`** (`cost=5,091`) — `LOWER(REPLACE(title, ' ', '')) LIKE '%...%'` 컬럼 가공 + 선행 `%`로 B-Tree 인덱스 미적용 → `ngram FULLTEXT` 또는 공백 제거 정규화 컬럼 도입 검토
+### ④ 5단계: k6 부하 테스트 (결제 트랜잭션 분리 전·후 비교)
+
+- **목적**: 외부 PG 승인 API 응답 지연(약 1초) 구간이 DB 트랜잭션에 포함될 때 발생하는 HikariCP 커넥션 고갈 병목을 재현하고, 트랜잭션 분리 효과를 정량적으로 검증.
+- **테스트 조건**: `loadtest` 프로필(Mock Toss API `/mock-toss/confirm`), MySQL 8.0.42, Redis(Redisson 4.8.0), HikariCP `maximumPoolSize=10` / `connectionTimeout=3000ms`, k6 `shared-iterations` (`vus=50`, `iterations=200`, `maxDuration=60s`, request `timeout=10s`), `memberId=3` 소유 `LOAD_ORDER_1~200` (`id 475~674`, `PENDING`, `50,000원`).
+- **원인**: `PaymentCommandService.confirmPayment()` 상단에 `@Transactional`이 붙어 있어, 내부 `TransactionTemplate`이 바깥 트랜잭션에 합류하면서 외부 Toss HTTP 호출 중에도 DB 커넥션을 점유 → `HikariPool-1` 고갈(`total=10, active=10, idle=0, waiting=4`, `3005~3006ms` timeout)로 `CannotCreateTransactionException` (`500 C002`) 발생.
+- **조치**: 상단 `@Transactional` 제거 → 외부 PG 승인 API 호출을 트랜잭션 밖으로 분리하고, 예매 확정(`CONFIRMED`)·영수증(`Payment`) 저장·장바구니 삭제 구간만 `TransactionTemplate`으로 짧게 처리 (Redis `SETNX` + Lua Script 락, `existsByPaymentKey()`, 보상 취소는 그대로 유지).
+
+| 지표 | Before (`@Transactional` 적용) | After (`@Transactional` 제거) | 개선 폭 |
+| :--- | :---: | :---: | :---: |
+| **성공률 (`status 200`)** | 60.00% (120 / 200) | **100.00% (200 / 200)** | **+40.00%p** |
+| **실패율 (`http_req_failed`)** | 40.00% (80 / 200) | **0.00% (0 / 200)** | **-40.00%p (완전 해소)** |
+| **총 소요 시간** | 13.1s | **6.6s** | **-49.6% (1.98배 단축)** |
+| **전체 요청 처리량 (`http_reqs`)** | 15.32 req/s | **30.42 req/s** | **+98.5% (1.99배)** |
+| **성공 처리량 (Goodput)** | 9.19 req/s | **30.42 req/s** | **+230.9% (3.31배)** |
+| **응답 시간 `avg` / `med`** | 3.00s / 3.12s | **1.58s / 1.20s** | **-47.3% / -61.5%** |
+| **응답 시간 `min` / `max`** | 1.02s / 3.60s | **1.02s / 2.99s** | 0.0% / **-16.9%** |
+| **응답 시간 `p(90)` / `p(95)`** | 3.45s / 3.55s | **2.91s / 2.93s** | **-15.7% / -17.5%** |
+
+> **측정 결과 해석**: `min=1.02s`는 외부 Mock API 자체의 지연 하한선이므로, 이번 개선은 외부 호출 속도가 아닌 **DB 커넥션 대기(큐잉 지연) 및 타임아웃 실패 제거**로 얻은 수치입니다. (`after.json` export 보관)
+
+### ⑤ 확인한 한계 및 추후 개선 과제
+- **검색 쿼리 B-Tree 인덱스 무력화 구간 (4단계 확인)**:
+  - 검색 페이지 전체 목록(`getAllDataListBySearchPage`, 30건): **`82.5ms`** (`cost=5,091`) — `ORDER BY CASE WHEN ...` 표현식 정렬 → 진행 중/마감 분리 조회로 개선 검토
+  - 제목 검색(`getDataListBySearchThings`, 0건): **`31.4ms`** (`cost=5,091`) — `LOWER(REPLACE(title, ' ', '')) LIKE '%...%'` 컬럼 가공 + 선행 `%` → `ngram FULLTEXT` 또는 정규화 컬럼 도입 검토
+- **부하 테스트 꼬리 지연 및 환경 분리 (5단계 확인)**:
+  - 동일 서버 내 `/mock-toss/confirm` 자기 호출(self-call) 경합 및 `spring.jpa.open-in-view`(OSIV) 설정 영향으로 `p(90)=2.91s` / 총 `6.6s` 구간이 남아 있음 → WireMock 등 외부 Mock 프로세스 분리, OSIV `false` 비교 실험, 다회(3회) 중앙값 측정 검토
+- **결제 보상 실패 대응 고도화**:
+  - `cancelTossPayment()` 호출 자체의 실패 또는 프로세스 장애(Dual-Write) 대비 `PAYMENT_CANCEL_FAILED` 상태 영속화 + 재시도 스케줄러/Outbox·PG 대사(Reconciliation) 배치 설계 검토
 
 ---
 
