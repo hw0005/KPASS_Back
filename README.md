@@ -22,7 +22,7 @@
 | **Backend** | Java 17, Spring Boot 4.1.2 (Web, Data JPA, Security, Data Redis), Gradle |
 | **Query & Auth** | QueryDSL 5.0.0 (`jakarta`), JJWT 0.12.5, Jackson XML (KOPIS 파싱) |
 | **DB & Cache** | MySQL 8.0, Redis 7, Redisson 4.8.0 (`RedissonConnectionFactory` 단일 구성) |
-| **External API** | Toss Payments API, KOPIS 공연예술통합전산망 API, OAuth2 (Kakao / Naver / Google) |
+| **External API** | Toss Payments API, KOPIS 공연예술통합전산망 API, OAuth2 (Kakao / Naver / Google), Gemini API |
 | **Test & Infra** | JUnit 5, Mockito (`@MockitoBean`), `CountDownLatch`, k6, AWS EC2, Docker Compose, Nginx |
 | **Frontend (연동)** | React (Vite), Axios |
 
@@ -60,13 +60,13 @@ flowchart LR
 - **해결**
   - **목적별 락 이원화**: 결제 중복 클릭은 바로 거절(`SETNX`)해야 하지만, 예매 선점은 요청을 순서대로 처리해야 하므로 대기 기능이 있는 `Redisson MultiLock`을 선택했습니다.
   - **데드락 방지 및 커밋 순서 보장**: 좌석·공연·쿠폰 락 키를 오름차순으로 정렬해 획득하고, `TransactionTemplate`을 락 내부에 배치해 `락 획득 → 트랜잭션 시작 → DB 커밋 → 락 해제` 순서를 지켰습니다.
-  - **생성·취소 동일 락 적용**: 예매 생성과 취소(`cancelHoldRservation`) 모두 같은 오름차순 `MultiLock`을 적용하고, `leaseTime`을 고정하지 않아 처리 중 락이 풀리지 않도록 Watchdog 자동 연장을 활성화했습니다.
+  - **생성·취소 동일 락 적용**: 예매 생성과 취소(`cancelHoldReservation`) 모두 같은 오름차순 `MultiLock`을 적용하고, `leaseTime`을 고정하지 않아 처리 중 락이 풀리지 않도록 Watchdog 자동 연장을 활성화했습니다.
 
 ### 3) 외부 공연 데이터(KOPIS) 대량 수집 안정화 (`PerformanceBO`)
 - **문제 발견**: 수만 건의 공연 XML 데이터를 한꺼번에 수집하는 과정에서 외부 서버 보안 정책(WAF)에 걸려 `400` 차단이 발생했고, 중단 후 재실행하면 이미 저장된 데이터까지 다시 요청하는 비효율이 있었습니다.
 - **해결**
   - 요청 간 대기(Throttling), 목록·상세 2단계 자동 재시도(Retry), `RestTemplate` 타임아웃(Connect 3초 / Read 5초)을 적용했습니다.
-  - `existsByExternalId`(`UNIQUE` 인덱스, `0ms` 조회)로 이미 저장된 공연은 상세 API를 호출하지 않고 건너뛰도록(Fast-Skip) 구현하고, 저장 시점에만 `TransactionTemplate`을 적용했습니다.
+  - `existsByExternalId`(`UNIQUE` 인덱스 단건 조회(1ms 미만))로 이미 저장된 공연은 상세 API를 호출하지 않고 건너뛰도록(Fast-Skip) 구현하고, 저장 시점에만 `TransactionTemplate`을 적용했습니다.
 - **결과**: 공연 `51,081건`과 좌석등급 `68,830건` 등 총 **`119,911건`** 데이터를 안정적으로 적재했습니다. (수집 기간 `2023-07-06` ~ `2027-12-31`, 이후 EC2 동기화 기준 공연 `53,468건`)
 
 ---
@@ -89,7 +89,7 @@ flowchart LR
 
 ### 3) DB 조회 성능 최적화 (MySQL `EXPLAIN ANALYZE`)
 - **문제 발견**: 공연 데이터가 5만 건을 넘어가면서 조회 지연을 의심해 실행 계획을 확인한 결과, 보조 인덱스가 없어 매 요청마다 전체 행을 읽고 정렬하는 병목이 있었습니다.
-- **설계 기준**: 로컬 MySQL `performance` `51,081건` 중 진행 중 공연(`endDate >= CURDATE()`)이 `624건(약 1.2%)`뿐이라는 데이터 분포를 확인했습니다. B-Tree 인덱스 규칙에 맞춰 동등(`=`) 조건을 맨 앞에 두고, 범위 조건(`endDate`)과 정렬 컬럼(`startDate`)을 이어 붙여 복합 인덱스 2종을 추가했습니다.
+- **설계 기준**: 로컬 MySQL `performance` `51,081건` 중 진행 중 공연(`endDate >= CURDATE()`)이 `624건(약 1.2%)`뿐이라는 데이터 분포를 확인했습니다. B-Tree 인덱스 규칙에 맞춰 동등(=) 조건을 맨 앞에 두고, 진행 중 공연 필터링과 마감 임박순 정렬(ORDER BY endDate, startDate)에 맞춘 복합 인덱스 2종을 추가했습니다.
   - `idx_perf_region_end_start (region, endDate, startDate)`
   - `idx_perf_category_end_start (category, endDate, startDate)`
 
@@ -122,7 +122,7 @@ flowchart LR
 | **총 요청 / 초당 처리량** | 1,507건 (`24.49 req/s`) | 1,481건 (`24.16 req/s`) | 거의 동일 |
 | **요청 성공률** | 99.93% (실패 1건) | 99.93% (실패 1건) | 동일 |
 | **응답 시간 (`avg` / `med` / `p95`)** | `2.01s` / `1.97s` / `3.40s` | `2.04s` / `2.19s` / `4.05s` | `p95` 소폭 증가 |
-| **`app-2` 누적 통신량 (`NET I/O`)** | 중지 상태 | **`6.93MB / 9.24MB`** | 전체 응답(16MB) 중 절반 분산 확인 |
+| **`app-2` 누적 통신량 (`NET 수신 / 송신`)** | 중지 상태 | **`수신 6.93MB / 송신 9.24MB`** | 전체 응답(16MB) 중 절반 분산 확인 |
 | **호스트 Swap 사용량** | `585MiB` | `773MiB` | 부족한 RAM을 Swap이 흡수 |
 | **강제 종료 (`OOMKilled` / `Restart`)** | **`0건` / `0회`** | **`0건` / `0회`** | **컨테이너 5개 전원 생존** |
 
