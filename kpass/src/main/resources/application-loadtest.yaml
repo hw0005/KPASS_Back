@@ -1,0 +1,26 @@
+# K6 테스트위해 있는 것들
+
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 10
+      connection-timeout: 3000
+  jpa:
+    open-in-view: false
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+  web:
+      error:
+       include-message: always
+       include-binding-errors: always
+
+logging:
+  level:
+    org.hibernate.SQL: warn
+
+toss:
+  payments:
+    base-url: http://localhost:8080/mock-toss

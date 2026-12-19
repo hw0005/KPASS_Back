@@ -13,6 +13,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
@@ -52,6 +53,7 @@ public class PaymentCommandService {
 	);
 	
 	// create&update: 토스페이먼츠 최종 결제 승인 및 예매 확정 처리
+//	@Transactional // 이거는 MockTest Transactional VS TransactionalTemplate
 	public ConfirmPaymentResponse confirmPayment(Long memberId, ConfirmPaymentRequest request) {
 		String idempotencyKey = "pay:lock:" + request.getOrderId();
 
@@ -79,6 +81,13 @@ public class PaymentCommandService {
 				throw new IllegalArgumentException("예매 주문 정보를 찾을 수 없습니다.");
 			}
 			Reservation reservation = resOpt.get();
+
+			// k6에서 jwt토큰과과 SecurityConfig 힘든 조건 탈피위해 조회.
+//			log.warn("[CHECK] tokenMemberId={}, resMemberId={}, orderUid={}",
+//			        memberId,
+//			        reservation.getMember() != null ? reservation.getMember().getId() : null,
+//			        reservation.getOrderUid());
+			
 			reservation.validatePayable(memberId, request.getAmount());
 
 			// 4. 토스페이먼츠 승인 API 호출 (DB 커넥션을 오래 잡지 않도록 트랜잭션 밖에서 호출)

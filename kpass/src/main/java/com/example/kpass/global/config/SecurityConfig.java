@@ -45,7 +45,12 @@ public class SecurityConfig {
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 
 				// 4. URL 권한 설정
-				.authorizeHttpRequests(auth -> auth.requestMatchers("/api/**").permitAll().anyRequest().authenticated())
+				.authorizeHttpRequests(auth -> auth
+					    .requestMatchers("/api/**",  "/error").permitAll()
+					    .anyRequest().authenticated())
+				
+				//k6 부하테스트
+//				.authorizeHttpRequests(auth -> auth.requestMatchers("/api/**", "/mock-toss/**", "/error").permitAll().anyRequest().authenticated())
 
 				// 5. JWT 인증 필터 등록
 				.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

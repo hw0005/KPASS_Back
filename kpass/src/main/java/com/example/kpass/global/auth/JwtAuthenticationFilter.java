@@ -29,8 +29,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
 		String path = request.getRequestURI();
+		// k6부하테스트
+//		return path.startsWith("/mock-toss/") || (path.startsWith("/api/v1/auth/") && !path.equals("/api/v1/auth/logout"));
 		return path.startsWith("/api/v1/auth/") && !path.equals("/api/v1/auth/logout");
 	}
+    
     
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
