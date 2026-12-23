@@ -1,0 +1,73 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: 20 # DB와 연결하는 통로가 최대 20개
+      minimum-idle: 10
+      connection-timeout: 3000 # 통로가 꽉 차서 3초(3000ms) 넘게 기다리면 에러 발생
+
+  jpa:
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      ddl-auto: validate
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
+    properties:
+      hibernate:
+        default_batch_fetch_size: 1000
+        format_sql: false
+
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:kpass-redis}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+
+jwt:
+  secret: ${JWT_SECRET}
+
+logging:
+  level:
+    org.hibernate.SQL: info
+
+kopis:
+  api:
+    key: ${KOPIS_API_KEY}
+  init:
+    enabled: false
+
+oauth:
+  providers:
+    kakao:
+      client-id: ${KAKAO_CLIENT_ID}
+      redirect-uri: ${OAUTH_REDIRECT_BASE_URL}/oauth/callback/kakao
+      token-url: https://kauth.kakao.com/oauth/token
+      user-info-url: https://kapi.kakao.com/v2/user/me
+    naver:
+      client-id: ${NAVER_CLIENT_ID}
+      client-secret: ${NAVER_CLIENT_SECRET}
+      redirect-uri: ${OAUTH_REDIRECT_BASE_URL}/oauth/callback/naver
+      token-url: https://nid.naver.com/oauth2.0/token
+      user-info-url: https://openapi.naver.com/v1/nid/me
+    google:
+      client-id: ${GOOGLE_CLIENT_ID}
+      client-secret: ${GOOGLE_CLIENT_SECRET}
+      redirect-uri: ${OAUTH_REDIRECT_BASE_URL}/oauth/callback/google
+      token-url: https://oauth2.googleapis.com/token
+      user-info-url: https://www.googleapis.com/oauth2/v2/userinfo
+
+toss:
+  payments:
+    secret-key: ${TOSS_SECRET_KEY}
+    base-url: https://api.tosspayments.com/v1/payments
+
+ai:
+  gemini:
+    api-key: ${GEMINI_API_KEY}
+    model: gemini-3.5-flash-lite

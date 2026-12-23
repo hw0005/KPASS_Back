@@ -35,3 +35,13 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Secrets ###
+.env
+.env.*
+
+### JVM Crash Logs ###
+hs_err_pid*.log
+replay_pid*.log
+
+.metadata/

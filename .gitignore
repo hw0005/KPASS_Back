@@ -1,3 +1,7 @@
-.metadata/
+### Local Config & Secrets ###
 kpass/src/main/resources/application.yaml
-kpass/src/main/resources/application-prod.yml
+kpass/src/main/resources/application-local.yaml
+.env
+.env.*
+.metadata/
+hs_err_pid*.log
