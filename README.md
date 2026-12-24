@@ -62,7 +62,7 @@ flowchart LR
   - **데드락 방지 및 커밋 순서 보장**: 좌석·공연·쿠폰 락 키를 오름차순으로 정렬해 획득하고, `TransactionTemplate`을 락 내부에 배치해 `락 획득 → 트랜잭션 시작 → DB 커밋 → 락 해제` 순서를 지켰습니다.
   - **생성·취소 동일 락 적용**: 예매 생성과 취소(`cancelHoldReservation`) 모두 같은 오름차순 `MultiLock`을 적용하고, `leaseTime`을 고정하지 않아 처리 중 락이 풀리지 않도록 Watchdog 자동 연장을 활성화했습니다.
 
-### 3) 외부 공연 데이터(KOPIS) 대량 수집 안정화 (`PerformanceBO`)
+### 3) 외부 공연 데이터(KOPIS) 5만여 건 수집 안정화 (`PerformanceBO`)
 - **문제 발견**: 수만 건의 공연 XML 데이터를 한꺼번에 수집하는 과정에서 외부 서버 보안 정책(WAF)에 걸려 `400` 차단이 발생했고, 중단 후 재실행하면 이미 저장된 데이터까지 다시 요청하는 비효율이 있었습니다.
 - **해결**
   - 요청 간 대기(Throttling), 목록·상세 2단계 자동 재시도(Retry), `RestTemplate` 타임아웃(Connect 3초 / Read 5초)을 적용했습니다.
@@ -137,13 +137,11 @@ flowchart LR
 ### 해결한 주요 이슈
 | 영역 | 문제 | 해결 |
 | :--- | :--- | :--- |
-| **보안 / 인증** | `JwtAuthenticationFilter`에 테스트용 백도어 잔존 | 백도어 제거 및 Redis 블랙리스트 기반 로그아웃 차단 정상화 |
 | **결제 락 안전성** | 고정 락 값(`"PROCESSING"`), 짧은 TTL(10초), 단순 `DEL`로 타 요청 락 삭제 위험 | TTL 30초 + `UUID` 소유권 확인 + Lua Script 원자적 해제 적용 |
 | **부하 테스트 인증** | `SecurityConfig`에 `permitAll()`을 뒀으나 `/mock-toss/confirm` 호출 시 `401` 반환 | `AuthorizationFilter` 앞단의 `JwtAuthenticationFilter`가 `Basic` 헤더를 검사하던 것이 원인 → 테스트 경로만 `shouldNotFilter()` 제외 후 정리 |
-| **프론트 · DB 정합성** | Axios 인증 헤더 누락, 오타 컬럼(`memeberId`) 잔존, 로컬/운영 API 주소 혼선 | 인터셉터 헤더 주입, 레거시 컬럼 삭제, `.env.development` 분리 |
 
 ### 테스트 과정에서 발견한 추후 개선 과제
-- **운영 설정 정비**: EC2 부하 테스트 로그 점검 중 `prod` 프로필에 `ddl-auto: update`와 Hibernate SQL `DEBUG` 로그가 남아 있고, `SCHEDULER_ENABLED=false` 인스턴스에서도 스케줄링 쿼리가 실행되는 점을 확인해 설정 정리 필요.
+- **운영 설정 및 스케줄러 정비**: EC2 로그 점검 후 `prod` 프로필의 `ddl-auto: validate` 전환과 SQL 로그 레벨(`info`) 정비를 완료했으며, 추후 다중 인스턴스 환경에서 스케줄러 중복 실행을 막기 위해 `ShedLock` 또는 실행 조건 분리를 적용할 예정입니다.
 - **결제 예외 복구 고도화**: PG 승인 직후 DB 저장 전 서버가 강제 종료되는 상황에 대비해 결제 진행 상태 기록 및 주기적 PG 결제 확인(대사) 배치 추가 검토.
 - **인프라 및 테스트 환경 분리**: 실제 서비스 확장 시 AWS RDS로 DB 분리 및 WAS 서버 분리 적용, 결제 부하 테스트 시 Mock 서버를 별도 프로세스로 분리해 측정 정확도 개선.
 
